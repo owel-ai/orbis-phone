@@ -10,7 +10,7 @@ android {
     defaultConfig {
         applicationId = "dev.swayamlab.orbis"
 
-        minSdk = 29
+        minSdk = 30
         targetSdk = 36
 
         versionCode = 1
