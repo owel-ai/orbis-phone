@@ -56,10 +56,14 @@ jobs:
           rc=$?
           echo "gradle exit code: $rc"
           if [ "$rc" -ne 0 ]; then
-            echo "===== DIAGNOSTICS ====="
-            grep -n -E "e: file|error:|Caused by|FAILURE:|CMake Error|Execution failed|What went wrong|Task .* FAILED|> Could not" /tmp/gradle.log | head -40
-            echo "===== TAIL ====="
-            tail -n 30 /tmp/gradle.log
+            tail -n 60 /tmp/gradle.log
+            cd "$GITHUB_WORKSPACE"
+            cp /tmp/gradle.log build-log.txt
+            git config user.email "actions@users.noreply.github.com"
+            git config user.name "orbis-ci"
+            git add -f build-log.txt
+            git commit -m "ci: build log [skip ci]" || true
+            git push || true
             exit "$rc"
           fi
           tail -n 10 /tmp/gradle.log
