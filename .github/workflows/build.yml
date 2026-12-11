@@ -50,9 +50,19 @@ jobs:
 
       - name: Build the APK
         run: |
-          set -euo pipefail
           cd /tmp/llama.cpp/examples/orbis.android
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          set +e
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug > /tmp/gradle.log 2>&1
+          rc=$?
+          echo "gradle exit code: $rc"
+          if [ "$rc" -ne 0 ]; then
+            echo "===== DIAGNOSTICS ====="
+            grep -n -E "e: file|error:|Caused by|FAILURE:|CMake Error|Execution failed|What went wrong|Task .* FAILED|> Could not" /tmp/gradle.log | head -40
+            echo "===== TAIL ====="
+            tail -n 30 /tmp/gradle.log
+            exit "$rc"
+          fi
+          tail -n 10 /tmp/gradle.log
 
       - name: Inspect the APK
         run: |
