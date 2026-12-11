@@ -123,32 +123,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun downloadModel(opt: ModelOption, dest: File) = withContext(Dispatchers.IO) {
-        var conn: HttpURLConnection? = null
-        try {
-            var current = URL(opt.url)
-            var hops = 0
-            while (hops < 8) {
-                conn = (current.openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
-                    connectTimeout = 30_000
-                    readTimeout = 60_000
-                    setRequestProperty("User-Agent", "OrbisCoderAndroid/0.1")
-                }
-                val code = conn.responseCode
+        var current = URL(opt.url)
+        var hops = 0
+        while (hops < 8) {
+            val c = (current.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 30_000
+                readTimeout = 60_000
+                setRequestProperty("User-Agent", "OrbisCoderAndroid/0.1")
+            }
+            try {
+                val code = c.responseCode
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    val loc = conn.getHeaderField("Location") ?: break
+                    val loc = c.getHeaderField("Location")
+                        ?: throw RuntimeException("redirect without a location")
                     current = URL(current, loc)
                     hops += 1
-                    conn.disconnect()
                     continue
                 }
                 if (code != 200) throw RuntimeException("server said HTTP $code")
 
-                val total = if (conn.contentLengthLong > 0L) conn.contentLengthLong else opt.bytes
+                val total = if (c.contentLengthLong > 0L) c.contentLengthLong else opt.bytes
                 val tmp = File(dest.path + ".part")
                 if (tmp.exists()) tmp.delete()
 
-                conn.inputStream.use { input ->
+                c.inputStream.use { input ->
                     FileOutputStream(tmp).use { out ->
                         val buf = ByteArray(256 * 1024)
                         var done = 0L
@@ -176,11 +175,11 @@ class MainActivity : AppCompatActivity() {
                 if (dest.exists()) dest.delete()
                 if (!tmp.renameTo(dest)) throw RuntimeException("could not save the model file")
                 return@withContext
+            } finally {
+                c.disconnect()
             }
-            throw RuntimeException("too many redirects")
-        } finally {
-            conn?.disconnect()
         }
+        throw RuntimeException("too many redirects")
     }
 
     private suspend fun loadModel(file: File) {
