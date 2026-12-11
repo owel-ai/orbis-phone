@@ -1,0 +1,26 @@
+# Orbis Coder for Android
+
+On-device Orbis Coder: llama.cpp compiled into the app, arm64, no server.
+
+The app ships no model. On first launch it downloads one GGUF once, then runs offline:
+
+- **Orbis Coder 1.5B** - 986 MB, `owel-ai/orbis-coder-1.5b-GGUF` Q4_K_M (our fine-tune of Qwen2.5-Coder-1.5B)
+- **Orbis Light 0.5B** - 379 MB, stock Qwen2.5-Coder-0.5B-Instruct Q4_K_M, for phones with less RAM
+
+## How it is built
+
+`.github/workflows/build.yml` builds a debug-signed APK on a free GitHub Actions runner:
+
+1. clones llama.cpp at a pinned commit
+2. copies `examples/llama.android` to `examples/orbis.android`
+3. overlays the files in `overlay/` (our activity, layout, manifest, gradle settings)
+4. runs `./gradlew :app:assembleDebug`
+5. attaches the APK to a release
+
+No paid services, no Play Store, no card.
+
+## Install
+
+Download the APK from the latest release, allow "install unknown apps" for your browser or file manager, open it.
+
+Base models are Apache-2.0 (Qwen2.5-Coder by Alibaba Cloud). llama.cpp is MIT.
