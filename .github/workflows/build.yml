@@ -26,10 +26,11 @@ jobs:
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install "ndk;29.0.13113456" > /dev/null
+          "$SDKMANAGER" --install "ndk;29.0.13113456" > /dev/null || true
           echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "$ANDROID_HOME/ndk"
-          cmake --version | head -1
+          ls "$ANDROID_HOME/ndk" || true
+          ls "$ANDROID_HOME/cmake" || true
+          echo "system cmake: $(command -v cmake) $(cmake --version | head -1)"
           java -version 2>&1 | head -1
 
       - name: Fetch llama.cpp at the pinned commit
@@ -46,6 +47,18 @@ jobs:
           cp -r /tmp/llama.cpp/examples/llama.android /tmp/llama.cpp/examples/orbis.android
           cp -r overlay/. /tmp/llama.cpp/examples/orbis.android/
           chmod +x /tmp/llama.cpp/examples/orbis.android/gradlew
+          # AGP must use a CMake new enough for llama.cpp (3.31.6 or newer)
+          CM="$(command -v cmake)"
+          CV="$("$CM" --version | head -1 | awk '{print $3}')"
+          echo "picked cmake $CV at $CM"
+          if [ "$(printf '%s\n3.31.6\n' "$CV" | sort -V | head -1)" != "3.31.6" ]; then
+            echo "system cmake too old ($CV), installing one with pip"
+            pip install --quiet "cmake>=3.31.6"
+            CM="$(python3 -c "import cmake, os; print(os.path.join(os.path.dirname(cmake.__file__), 'data', 'bin', 'cmake'))")"
+            "$CM" --version | head -1
+          fi
+          printf 'cmake.dir=%s\n' "$(dirname "$(dirname "$CM")")" > /tmp/llama.cpp/examples/orbis.android/local.properties
+          cat /tmp/llama.cpp/examples/orbis.android/local.properties
           find /tmp/llama.cpp/examples/orbis.android -maxdepth 2 -type f | sort | head -40
 
       - name: Build the APK
