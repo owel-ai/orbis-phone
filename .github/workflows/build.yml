@@ -1,0 +1,69 @@
+name: build-apk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Fetch llama.cpp at the pinned commit
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/ggml-org/llama.cpp /tmp/llama.cpp
+          cd /tmp/llama.cpp
+          git checkout d3178706c44cca43ac5f4c37b60715f9aa254938
+          git log -1 --oneline
+
+      - name: Build the project tree
+        run: |
+          set -euo pipefail
+          cp -r /tmp/llama.cpp/examples/llama.android /tmp/llama.cpp/examples/orbis.android
+          cp -r overlay/. /tmp/llama.cpp/examples/orbis.android/
+          chmod +x /tmp/llama.cpp/examples/orbis.android/gradlew
+          find /tmp/llama.cpp/examples/orbis.android -maxdepth 2 -type f | sort | head -40
+
+      - name: Build the APK
+        run: |
+          set -euo pipefail
+          cd /tmp/llama.cpp/examples/orbis.android
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Inspect the APK
+        run: |
+          set -euo pipefail
+          APK=/tmp/llama.cpp/examples/orbis.android/app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$APK"
+          unzip -l "$APK" | grep -E 'lib/|classes' | head -30
+          cp "$APK" "$GITHUB_WORKSPACE/orbis-coder-android.apk"
+          ls -l "$GITHUB_WORKSPACE/orbis-coder-android.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbis-coder-android-apk
+          path: orbis-coder-android.apk
+
+      - name: Publish release with the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "$GITHUB_WORKSPACE/orbis-coder-android.apk" \
+            --title "Orbis Coder Android $TAG" \
+            --notes "On-device Orbis Coder, no server. Install the APK, open it, pick a model: 1.5B (986 MB) or Light 0.5B (379 MB). The model downloads once, then the app runs fully offline."
