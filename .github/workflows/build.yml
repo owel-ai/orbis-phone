@@ -88,6 +88,23 @@ jobs:
           fi
           tail -n 10 /tmp/gradle.log
 
+      - name: Strip the native libraries
+        run: |
+          set -euo pipefail
+          APK=/tmp/llama.cpp/examples/orbis.android/app/build/outputs/apk/release/app-release-unsigned.apk
+          STRIP="$(ls "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip | head -1)"
+          NM="$(dirname "$STRIP")/llvm-nm"
+          echo "strip tool: $STRIP"
+          rm -rf /tmp/libout && mkdir -p /tmp/libout && cd /tmp/libout
+          unzip -q -o "$APK" 'lib/*'
+          echo "before: $(du -sk lib/arm64-v8a | cut -f1) KB"
+          find lib -name '*.so' -print0 | xargs -0 "$STRIP" --strip-unneeded
+          echo "after:  $(du -sk lib/arm64-v8a | cut -f1) KB"
+          echo "exported JNI symbols in libai-chat.so: $("$NM" -D --defined-only lib/arm64-v8a/libai-chat.so | grep -c Java_ || true)"
+          echo "exported llama symbols in libllama.so: $("$NM" -D --defined-only lib/arm64-v8a/libllama.so | grep -c ' T llama_' || true)"
+          zip -q -r -X "$APK" lib
+          echo "APK after strip: $(stat -c%s "$APK") bytes"
+
       - name: Sign the APK
         run: |
           set -euo pipefail
