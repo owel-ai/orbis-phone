@@ -105,20 +105,30 @@ jobs:
           zip -q -r -X "$APK" lib
           echo "APK after strip: $(stat -c%s "$APK") bytes"
 
-      - name: Sign the APK
+      - name: Sign the APK with the project keystore
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ORBIS_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ORBIS_KEYSTORE_PASS }}
         run: |
           set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ] || [ -z "${KEYSTORE_PASS:-}" ]; then
+            echo "ORBIS_KEYSTORE_B64 / ORBIS_KEYSTORE_PASS secrets are missing; refusing to build an unsigned or throwaway-signed APK"
+            exit 1
+          fi
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           echo "build-tools: $BT"
           APK=/tmp/llama.cpp/examples/orbis.android/app/build/outputs/apk/release/app-release-unsigned.apk
           ls -l "$APK"
-          keytool -genkeypair -keystore /tmp/orbis.keystore -storepass orbiscoder -keypass orbiscoder \
-            -alias orbis -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Orbis Coder, O=Swayam Lab, C=IN"
+          echo "$KEYSTORE_B64" | base64 -d > /tmp/orbis-release.keystore
+          keytool -list -keystore /tmp/orbis-release.keystore -storepass "$KEYSTORE_PASS" -alias orbis | tail -2
           "$BT/zipalign" -p -f 4 "$APK" /tmp/orbis-aligned.apk
-          "$BT/apksigner" sign --ks /tmp/orbis.keystore --ks-pass pass:orbiscoder --key-pass pass:orbiscoder \
-            --out "$GITHUB_WORKSPACE/orbis-coder-android.apk" /tmp/orbis-aligned.apk
-          "$BT/apksigner" verify --verbose "$GITHUB_WORKSPACE/orbis-coder-android.apk"
+          "$BT/apksigner" sign --ks /tmp/orbis-release.keystore --ks-pass pass:"$KEYSTORE_PASS" \
+            --key-pass pass:"$KEYSTORE_PASS" --out "$GITHUB_WORKSPACE/orbis-coder-android.apk" /tmp/orbis-aligned.apk
+          "$BT/apksigner" verify --verbose --print-certs "$GITHUB_WORKSPACE/orbis-coder-android.apk" | tee /tmp/certs.txt
+          FP="$(grep -m1 'certificate SHA-256 digest' /tmp/certs.txt | sed 's/.*digest: //')"
+          echo "signing certificate sha256: $FP"
+          echo "fp=$FP" >> "$GITHUB_OUTPUT"
           ls -l "$GITHUB_WORKSPACE/orbis-coder-android.apk"
 
       - name: Inspect the APK
@@ -139,6 +149,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="build-${GITHUB_RUN_NUMBER}"
+          NOTES="On-device Orbis Coder, no server, built with the project keystore so it updates in place over earlier builds made with this key. Install the APK, open it, pick a model: 1.5B (986 MB) or Light 0.5B (379 MB). The model downloads once, then the app runs fully offline. Needs Android 11 or newer. Signing certificate SHA-256: ${{ steps.sign.outputs.fp }}"
           gh release create "$TAG" "$GITHUB_WORKSPACE/orbis-coder-android.apk" \
             --title "Orbis Coder Android $TAG" \
-            --notes "On-device Orbis Coder, no server. Release build with stripped native libraries. Install the APK, open it, pick a model: 1.5B (986 MB) or Light 0.5B (379 MB). The model downloads once, then the app runs fully offline. Needs Android 11 or newer."
+            --notes "$NOTES"
