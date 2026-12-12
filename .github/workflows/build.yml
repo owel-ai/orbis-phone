@@ -3,6 +3,8 @@ name: build-apk
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - build-log.txt
   workflow_dispatch:
 
 permissions:
@@ -59,13 +61,18 @@ jobs:
           fi
           printf 'cmake.dir=%s\n' "$(dirname "$(dirname "$CM")")" > /tmp/llama.cpp/examples/orbis.android/local.properties
           cat /tmp/llama.cpp/examples/orbis.android/local.properties
-          find /tmp/llama.cpp/examples/orbis.android -maxdepth 2 -type f | sort | head -40
+          # Release build: this is for stripping the native libraries, not for R8.
+          # Minification stays off because nobody has run this app on a device yet,
+          # and a shrunken build that crashes at launch would be worse than a bigger one.
+          sed -i 's/isMinifyEnabled = true/isMinifyEnabled = false/; s/isShrinkResources = true/isShrinkResources = false/' \
+            /tmp/llama.cpp/examples/orbis.android/app/build.gradle.kts
+          grep -n "isMinifyEnabled\|isShrinkResources" /tmp/llama.cpp/examples/orbis.android/app/build.gradle.kts
 
       - name: Build the APK
         run: |
           cd /tmp/llama.cpp/examples/orbis.android
           set +e
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug > /tmp/gradle.log 2>&1
+          ./gradlew --no-daemon --stacktrace :app:assembleRelease > /tmp/gradle.log 2>&1
           rc=$?
           echo "gradle exit code: $rc"
           if [ "$rc" -ne 0 ]; then
@@ -81,14 +88,27 @@ jobs:
           fi
           tail -n 10 /tmp/gradle.log
 
+      - name: Sign the APK
+        run: |
+          set -euo pipefail
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          echo "build-tools: $BT"
+          APK=/tmp/llama.cpp/examples/orbis.android/app/build/outputs/apk/release/app-release-unsigned.apk
+          ls -l "$APK"
+          keytool -genkeypair -keystore /tmp/orbis.keystore -storepass orbiscoder -keypass orbiscoder \
+            -alias orbis -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Orbis Coder, O=Swayam Lab, C=IN"
+          "$BT/zipalign" -p -f 4 "$APK" /tmp/orbis-aligned.apk
+          "$BT/apksigner" sign --ks /tmp/orbis.keystore --ks-pass pass:orbiscoder --key-pass pass:orbiscoder \
+            --out "$GITHUB_WORKSPACE/orbis-coder-android.apk" /tmp/orbis-aligned.apk
+          "$BT/apksigner" verify --verbose "$GITHUB_WORKSPACE/orbis-coder-android.apk"
+          ls -l "$GITHUB_WORKSPACE/orbis-coder-android.apk"
+
       - name: Inspect the APK
         run: |
           set -euo pipefail
-          APK=/tmp/llama.cpp/examples/orbis.android/app/build/outputs/apk/debug/app-debug.apk
-          ls -l "$APK"
-          unzip -l "$APK" | grep -E 'lib/|classes' | head -30
-          cp "$APK" "$GITHUB_WORKSPACE/orbis-coder-android.apk"
-          ls -l "$GITHUB_WORKSPACE/orbis-coder-android.apk"
+          unzip -l orbis-coder-android.apk | grep -E 'lib/|classes' | head -30
+          unzip -l orbis-coder-android.apk | tail -2
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -104,4 +124,4 @@ jobs:
           TAG="build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" "$GITHUB_WORKSPACE/orbis-coder-android.apk" \
             --title "Orbis Coder Android $TAG" \
-            --notes "On-device Orbis Coder, no server. Install the APK, open it, pick a model: 1.5B (986 MB) or Light 0.5B (379 MB). The model downloads once, then the app runs fully offline."
+            --notes "On-device Orbis Coder, no server. Release build with stripped native libraries. Install the APK, open it, pick a model: 1.5B (986 MB) or Light 0.5B (379 MB). The model downloads once, then the app runs fully offline. Needs Android 11 or newer."
