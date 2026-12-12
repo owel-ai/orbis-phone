@@ -24,3 +24,14 @@ No paid services, no Play Store, no card.
 Download the APK from the latest release, allow "install unknown apps" for your browser or file manager, open it.
 
 Base models are Apache-2.0 (Qwen2.5-Coder by Alibaba Cloud). llama.cpp is MIT.
+
+## Signing
+
+Builds are signed with the project keystore, which is stored only as the repository secrets
+`ORBIS_KEYSTORE_B64` and `ORBIS_KEYSTORE_PASS`. The workflow refuses to build if either is missing,
+so it cannot quietly publish an APK signed with a throwaway key.
+
+Losing that secret means a new signing identity, and Android will not install an APK signed with a
+new key over an installed one: every existing user has to uninstall once before installing again.
+That is the cost accepted by keeping the keystore in exactly one place, the repo secret, with no copy
+anywhere else.
